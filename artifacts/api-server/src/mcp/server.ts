@@ -15,6 +15,18 @@ export function createHealthcareMcpServer(ctx: SharpContext): McpServer {
     {
       capabilities: {
         tools: {},
+        extensions: {
+          "ai.promptopinion/fhir-context": {
+            scopes: [
+              { name: "patient/Patient.rs", required: true },
+              { name: "patient/MedicationRequest.rs", required: false },
+              { name: "patient/Condition.rs", required: false },
+              { name: "patient/Observation.rs", required: false },
+              { name: "patient/DocumentReference.rs", required: false },
+              { name: "patient/Appointment.crus", required: false },
+            ],
+          },
+        },
       },
     },
   );

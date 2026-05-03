@@ -6,9 +6,9 @@ const router: IRouter = Router();
 
 function extractSharpContext(req: Request): SharpContext {
   return {
-    patientId: req.headers["x-sharp-patient-id"] as string | undefined,
-    fhirBaseUrl: req.headers["x-sharp-fhir-base-url"] as string | undefined,
-    fhirToken: req.headers["x-sharp-fhir-token"] as string | undefined,
+    patientId: (req.headers["x-patient-id"] ?? req.headers["x-sharp-patient-id"]) as string | undefined,
+    fhirBaseUrl: (req.headers["x-fhir-server-url"] ?? req.headers["x-sharp-fhir-base-url"]) as string | undefined,
+    fhirToken: (req.headers["x-fhir-access-token"] ?? req.headers["x-sharp-fhir-token"]) as string | undefined,
   };
 }
 
@@ -46,13 +46,24 @@ router.get("/mcp/tools", (_req, res) => {
     serverName: "healthcare-mcp-server",
     version: "1.0.0",
     description: "Healthcare AI MCP Server — FHIR R4 integrated tools for clinical decision support",
-    sharpContext: {
-      description: "Pass SHARP Extension headers to enable real FHIR server integration",
+    fhirContext: {
+      extension: "ai.promptopinion/fhir-context",
+      description: "PromptOpinion sends FHIR context via these headers when the extension is enabled",
       headers: {
-        "x-sharp-patient-id": "The current patient's FHIR ID (e.g. patient-001)",
-        "x-sharp-fhir-base-url": "Your FHIR server base URL (e.g. https://fhir.example.com/r4)",
-        "x-sharp-fhir-token": "OAuth2 bearer token for FHIR server access",
+        "X-FHIR-Server-URL": "The URL to the FHIR server (always sent)",
+        "X-FHIR-Access-Token": "OAuth2 bearer token for FHIR server access (optional)",
+        "X-Patient-ID": "The ID of the patient in context (optional — absent means system-level)",
+        "X-FHIR-Refresh-Token": "Refresh token (only if offline_access scope granted)",
+        "X-FHIR-Refresh-Url": "URL to refresh the access token (only if offline_access scope granted)",
       },
+      smartScopes: [
+        { name: "patient/Patient.rs", required: true },
+        { name: "patient/MedicationRequest.rs", required: false },
+        { name: "patient/Condition.rs", required: false },
+        { name: "patient/Observation.rs", required: false },
+        { name: "patient/DocumentReference.rs", required: false },
+        { name: "patient/Appointment.crus", required: false },
+      ],
     },
     tools: [
       {
