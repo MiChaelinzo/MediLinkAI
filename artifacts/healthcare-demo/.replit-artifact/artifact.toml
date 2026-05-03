@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Healthcare MCP Demo"
+version = "1.0.0"
+id = "artifacts/healthcare-demo"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18711
+
+[services.development]
+run = "pnpm --filter @workspace/healthcare-demo run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/healthcare-demo", "run", "build" ]
+publicDir = "artifacts/healthcare-demo/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18711"
+BASE_PATH = "/"
