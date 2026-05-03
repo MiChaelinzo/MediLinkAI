@@ -1,99 +1,146 @@
 # Healthcare AI Superpower — MCP Server
 
-A production-ready **Model Context Protocol (MCP) server** built for the [Prompt Opinion](https://promptopinion.ai) Agents Assemble Hackathon. It gives any AI agent secure, real-time access to FHIR R4 patient data through five clinical decision-support tools.
+> **Prompt Opinion · Agents Assemble Hackathon**
+> Clinical decision-support tools for any AI agent, powered by FHIR R4 and the Model Context Protocol.
+
+---
+
+## What This Does
+
+AI agents on the Prompt Opinion platform can call this MCP server to reason over live FHIR patient data without ever handling EHR credentials directly. The platform bridges the SMART on FHIR session into the server via the `ai.promptopinion/fhir-context` extension — the agent just asks a question, and this server handles the rest.
+
+**Five clinical tools, one endpoint:**
+
+| Tool | Clinical Use Case |
+|------|-------------------|
+| `fhir_query` | Raw FHIR R4 resource retrieval (any resource type) |
+| `medication_review` | Drug interactions · Beers Criteria · duplicate therapy · missing safety labs |
+| `summarize_clinical_notes` | Structured extraction from FHIR DocumentReference notes |
+| `schedule_appointment` | List, create, or cancel FHIR Appointment resources |
+| `identify_care_gaps` | HEDIS · CMS · USPSTF quality gap identification |
 
 ---
 
 ## Live Endpoints
 
-| Purpose | URL |
-|---------|-----|
-| MCP Server | `https://3a36e605-0c25-4400-ba89-a8f448f14c7b-00-3wj4nqft3ggq.sisko.replit.dev/api/mcp` |
-| Tools Listing | `https://3a36e605-0c25-4400-ba89-a8f448f14c7b-00-3wj4nqft3ggq.sisko.replit.dev/api/mcp/tools` |
-| Health Check | `https://3a36e605-0c25-4400-ba89-a8f448f14c7b-00-3wj4nqft3ggq.sisko.replit.dev/api/healthz` |
-| Demo Dashboard | `https://3a36e605-0c25-4400-ba89-a8f448f14c7b-00-3wj4nqft3ggq.sisko.replit.dev/` |
+| | URL |
+|-|-----|
+| **MCP Server** | `https://3a36e605-0c25-4400-ba89-a8f448f14c7b-00-3wj4nqft3ggq.sisko.replit.dev/api/mcp` |
+| **Tools Listing** | `https://3a36e605-0c25-4400-ba89-a8f448f14c7b-00-3wj4nqft3ggq.sisko.replit.dev/api/mcp/tools` |
+| **Health Check** | `https://3a36e605-0c25-4400-ba89-a8f448f14c7b-00-3wj4nqft3ggq.sisko.replit.dev/api/healthz` |
+| **Demo Dashboard** | `https://3a36e605-0c25-4400-ba89-a8f448f14c7b-00-3wj4nqft3ggq.sisko.replit.dev/` |
 
 ---
 
-## MCP Protocol
+## Architecture
 
-- **Transport**: Streamable HTTP (MCP spec 2024-11-05)
-- **Endpoint**: `POST /api/mcp`
-- **Format**: JSON-RPC 2.0
-- **Required headers**: `Content-Type: application/json`, `Accept: application/json, text/event-stream`
-
-### Quick test
-
-```bash
-curl -X POST https://<your-domain>/api/mcp \
-  -H "Content-Type: application/json" \
-  -H "Accept: application/json, text/event-stream" \
-  -d '{
-    "jsonrpc": "2.0",
-    "id": 1,
-    "method": "initialize",
-    "params": {
-      "protocolVersion": "2024-11-05",
-      "capabilities": {},
-      "clientInfo": { "name": "test", "version": "1.0" }
-    }
-  }'
 ```
+Prompt Opinion Platform
+        │
+        │  initialize → detects ai.promptopinion/fhir-context extension
+        │  tool/call  → injects X-FHIR-Server-URL, X-FHIR-Access-Token, X-Patient-ID
+        ▼
+┌─────────────────────────────────────────┐
+│         Express API Server              │
+│         POST /api/mcp                   │
+│                                         │
+│   ┌─────────────────────────────────┐   │
+│   │   MCP Streamable HTTP Transport │   │
+│   │   (JSON-RPC 2.0 · 2024-11-05)   │   │
+│   └────────────────┬────────────────┘   │
+│                    │                    │
+│   ┌────────────────▼────────────────┐   │
+│   │        MCP Tool Router          │   │
+│   │  fhir_query                     │   │
+│   │  medication_review              │   │
+│   │  summarize_clinical_notes       │   │
+│   │  schedule_appointment           │   │
+│   │  identify_care_gaps             │   │
+│   └────────────────┬────────────────┘   │
+│                    │                    │
+│   ┌────────────────▼────────────────┐   │
+│   │         FHIR Client             │   │
+│   │  Real (Bearer token) ──► EHR    │   │
+│   │  Mock (no token)    ──► Demo    │   │
+│   └─────────────────────────────────┘   │
+└─────────────────────────────────────────┘
+```
+
+---
+
+## Adding to Prompt Opinion
+
+1. Go to **Configuration → MCP Servers** in your Prompt Opinion workspace.
+2. Paste the MCP Server URL and click **Continue**.
+   The platform sends an `initialize` request and reads the server's capabilities.
+3. A **FHIR Context** toggle appears — enable it.
+4. Review and authorize the SMART scopes your tools need.
+5. Done. Every subsequent tool call will carry live FHIR credentials in the headers.
 
 ---
 
 ## Prompt Opinion FHIR Extension
 
-This server declares the `ai.promptopinion/fhir-context` extension in every `initialize` response. When you add this server in Prompt Opinion's `Configuration → MCP Servers`, the platform will:
+The server advertises support in every `initialize` response:
 
-1. Send an `initialize` request and detect the extension.
-2. Show you the requested SMART scopes and a toggle to authorize FHIR context.
-3. Inject FHIR credentials into every subsequent tool call via HTTP headers.
+```json
+{
+  "capabilities": {
+    "extensions": {
+      "ai.promptopinion/fhir-context": {
+        "scopes": [
+          { "name": "patient/Patient.rs",           "required": true  },
+          { "name": "patient/MedicationRequest.rs", "required": false },
+          { "name": "patient/Condition.rs",         "required": false },
+          { "name": "patient/Observation.rs",       "required": false },
+          { "name": "patient/DocumentReference.rs", "required": false },
+          { "name": "patient/Appointment.crus",     "required": false }
+        ]
+      }
+    }
+  }
+}
+```
 
-### SMART scopes requested
-
-| Scope | Required |
-|-------|----------|
-| `patient/Patient.rs` | Yes |
-| `patient/MedicationRequest.rs` | No |
-| `patient/Condition.rs` | No |
-| `patient/Observation.rs` | No |
-| `patient/DocumentReference.rs` | No |
-| `patient/Appointment.crus` | No |
-
-### FHIR context headers (sent by Prompt Opinion)
+Once authorized, Prompt Opinion injects these headers on every tool call:
 
 | Header | Description |
 |--------|-------------|
-| `X-FHIR-Server-URL` | FHIR server base URL (always sent) |
-| `X-FHIR-Access-Token` | OAuth2 bearer token (optional) |
-| `X-Patient-ID` | Active patient's FHIR ID (absent = system-level) |
-| `X-FHIR-Refresh-Token` | Refresh token (only if `offline_access` granted) |
-| `X-FHIR-Refresh-Url` | Token refresh endpoint (only if `offline_access` granted) |
+| `X-FHIR-Server-URL` | FHIR server base URL — always present |
+| `X-FHIR-Access-Token` | OAuth2 bearer token — present when EHR requires auth |
+| `X-Patient-ID` | Active patient's FHIR ID — absent means system-level context |
+| `X-FHIR-Refresh-Token` | Refresh token — only if `offline_access` scope granted |
+| `X-FHIR-Refresh-Url` | Token refresh endpoint — only if `offline_access` scope granted |
 
-When FHIR headers are present the server queries the live FHIR server. Without them it falls back to built-in demo data so tools always return something useful.
+When FHIR headers are absent the server falls back to built-in demo data, so tools always return a useful response.
 
 ---
 
-## Five MCP Tools
+## Tool Reference
 
-### 1. `fhir_query`
-Query any FHIR R4 resource for a patient.
+### `fhir_query`
+Raw FHIR R4 resource query for a patient.
 
 ```json
 {
   "resourceType": "MedicationRequest",
   "patientId": "patient-001",
-  "params": {}
+  "params": { "status": "active" }
 }
 ```
 
-Supported resource types: `Patient`, `MedicationRequest`, `Condition`, `Observation`, `DocumentReference`, `Appointment`
+Supported: `Patient` · `MedicationRequest` · `Condition` · `Observation` · `DocumentReference` · `Appointment`
 
 ---
 
-### 2. `medication_review`
-Comprehensive medication safety review: drug-drug interactions, high-risk medications (Beers Criteria), duplicate therapy detection, and missing safety lab flags.
+### `medication_review`
+Comprehensive medication safety analysis.
+
+- Drug-drug interaction detection (severity: HIGH / MODERATE / LOW)
+- High-risk medications via Beers Criteria
+- Duplicate therapeutic class detection
+- Missing safety lab flags (e.g. INR monitoring for Warfarin)
+- Prioritized clinical recommendations
 
 ```json
 {
@@ -102,14 +149,18 @@ Comprehensive medication safety review: drug-drug interactions, high-risk medica
 }
 ```
 
+**Example finding:** Mary Johnson — `HIGH` Warfarin + Aspirin → increased bleeding risk, monitor INR closely.
+
 ---
 
-### 3. `summarize_clinical_notes`
-Retrieve and structure FHIR `DocumentReference` clinical notes. Extracts vitals, labs, active diagnoses, and care plans into a concise summary.
+### `summarize_clinical_notes`
+Retrieve and structure FHIR `DocumentReference` clinical notes.
+
+Extracts: vitals · labs · active diagnoses · current medications · care plan · follow-up items
 
 ```json
 {
-  "patientId": "patient-001",
+  "patientId": "patient-002",
   "noteType": "progress",
   "maxNotes": 5
 }
@@ -117,8 +168,8 @@ Retrieve and structure FHIR `DocumentReference` clinical notes. Extracts vitals,
 
 ---
 
-### 4. `schedule_appointment`
-List, create, or cancel FHIR `Appointment` resources.
+### `schedule_appointment`
+Manage FHIR `Appointment` resources.
 
 ```json
 {
@@ -135,10 +186,12 @@ List, create, or cancel FHIR `Appointment` resources.
 }
 ```
 
+Actions: `list` · `create` · `cancel`
+
 ---
 
-### 5. `identify_care_gaps`
-Identify open quality gaps aligned with HEDIS, CMS, and USPSTF guidelines across chronic disease, preventive screenings, medications, and behavioral health.
+### `identify_care_gaps`
+Open quality gap identification aligned with HEDIS, CMS, and USPSTF guidelines.
 
 ```json
 {
@@ -147,15 +200,56 @@ Identify open quality gaps aligned with HEDIS, CMS, and USPSTF guidelines across
 }
 ```
 
+Categories: `preventive` · `chronic_disease` · `medications` · `behavioral_health` · `all`
+
+**Example output (Mary Johnson):** 11 open gaps including overdue HbA1c, missing annual diabetic eye exam, no flu vaccine on record, Warfarin without recent INR documentation.
+
 ---
 
-## Demo Patients (mock data)
+## Demo Patients
 
-| ID | Name | Age/Sex | Conditions | Notable |
-|----|------|---------|------------|---------|
-| `patient-001` | Mary Johnson | 68F | DM2, HTN, AFib | Warfarin + Aspirin interaction |
-| `patient-002` | Robert Chen | 52M | DM2, HTN | Poorly controlled HbA1c |
-| `patient-003` | Sandra Williams | 40F | Depression, Chronic Pain | Sertraline + Tramadol serotonin risk |
+Built-in mock data is available at all times without a FHIR server.
+
+| Patient ID | Name | Profile | Clinical Highlight |
+|------------|------|---------|-------------------|
+| `patient-001` | Mary Johnson | 68F · DM2, HTN, AFib | **HIGH** Warfarin + Aspirin interaction · 11 care gaps |
+| `patient-002` | Robert Chen | 52M · DM2, HTN | HbA1c 9.2% (poorly controlled) · overdue labs |
+| `patient-003` | Sandra Williams | 40F · Depression, Chronic Pain | **HIGH** Sertraline + Tramadol serotonin syndrome risk |
+
+---
+
+## Quick Test (curl)
+
+```bash
+# 1. Verify the server is up
+curl https://<domain>/api/healthz
+
+# 2. Initialize and confirm the Prompt Opinion extension is declared
+curl -X POST https://<domain>/api/mcp \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{
+    "jsonrpc": "2.0", "id": 1, "method": "initialize",
+    "params": {
+      "protocolVersion": "2024-11-05",
+      "capabilities": {},
+      "clientInfo": { "name": "test", "version": "1.0" }
+    }
+  }'
+
+# 3. Run the medication review tool (uses mock data — no FHIR token needed)
+curl -X POST https://<domain>/api/mcp \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -H "X-Patient-ID: patient-003" \
+  -d '{
+    "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+    "params": {
+      "name": "medication_review",
+      "arguments": { "patientId": "patient-003" }
+    }
+  }'
+```
 
 ---
 
@@ -163,48 +257,48 @@ Identify open quality gaps aligned with HEDIS, CMS, and USPSTF guidelines across
 
 ```
 artifacts/
-  api-server/               # Express MCP server (Node 24, TypeScript, esbuild)
-    src/
-      mcp/
-        server.ts           # MCP server factory + Prompt Opinion extension declaration
-        fhir/
-          client.ts         # FHIR client (real HTTP or mock fallback)
-          mock-data.ts      # Realistic FHIR R4 mock data
-        tools/
-          fhir-query.ts
-          medication-review.ts
-          clinical-notes.ts
-          appointments.ts
-          care-gaps.ts
-      routes/
-        mcp.ts              # Express route + FHIR header extraction
-        health.ts
-
-  healthcare-demo/          # React + Vite interactive dashboard
-    src/
-      pages/Dashboard.tsx   # Interactive tool runner UI
-      lib/mcp-client.ts     # MCP JSON-RPC client
-      App.tsx
-      index.css             # Clinical teal/navy theme
+├── api-server/                       # MCP server (Node 24 · Express 5 · esbuild)
+│   └── src/
+│       ├── mcp/
+│       │   ├── server.ts             # Factory + Prompt Opinion extension declaration
+│       │   ├── fhir/
+│       │   │   ├── client.ts         # FHIR HTTP client with mock fallback
+│       │   │   └── mock-data.ts      # Realistic FHIR R4 demo data
+│       │   └── tools/
+│       │       ├── fhir-query.ts
+│       │       ├── medication-review.ts
+│       │       ├── clinical-notes.ts
+│       │       ├── appointments.ts
+│       │       └── care-gaps.ts
+│       └── routes/
+│           ├── mcp.ts                # Streamable HTTP transport + FHIR header extraction
+│           └── health.ts
+│
+└── healthcare-demo/                  # Interactive demo dashboard (React 19 · Vite 7)
+    └── src/
+        ├── pages/Dashboard.tsx       # Patient selector + live tool runner
+        ├── lib/mcp-client.ts         # MCP JSON-RPC client
+        ├── App.tsx
+        └── index.css                 # Clinical teal/navy theme
 ```
 
 ---
 
 ## Local Development
 
-**Requirements**: Node 24, pnpm 10+
+**Requirements:** Node.js 24 · pnpm 10+
 
 ```bash
-# Install dependencies
+# Install all workspace dependencies
 pnpm install
 
-# Start API server (port auto-assigned, proxied to /api)
+# Run the MCP API server (proxied to /api by the Replit reverse proxy)
 pnpm --filter @workspace/api-server run dev
 
-# Start demo dashboard (port auto-assigned, proxied to /)
+# Run the demo dashboard (proxied to /)
 pnpm --filter @workspace/healthcare-demo run dev
 
-# Full typecheck
+# Full TypeScript check across all packages
 pnpm run typecheck
 ```
 
@@ -213,21 +307,23 @@ pnpm run typecheck
 ## Stack
 
 | Layer | Technology |
-|-------|-----------|
+|-------|------------|
 | Runtime | Node.js 24 |
 | Language | TypeScript 5.9 |
 | MCP SDK | `@modelcontextprotocol/sdk` 1.29 |
+| Transport | Streamable HTTP (MCP 2024-11-05) |
 | API framework | Express 5 |
 | Build | esbuild |
-| Frontend | React 19 + Vite 7 + Tailwind CSS 4 |
+| Frontend | React 19 · Vite 7 · Tailwind CSS 4 |
 | Monorepo | pnpm workspaces |
 
 ---
 
 ## Hackathon
 
-Built for the **Prompt Opinion Agents Assemble Challenge** — a $25,000 healthcare AI hackathon focused on MCP, A2A, and FHIR interoperability.
+Built for the **Prompt Opinion Agents Assemble Challenge** — a $25,000 prize pool competition focused on MCP, A2A, and FHIR interoperability in healthcare AI.
 
-- Platform: [promptopinion.ai](https://promptopinion.ai)
+- Platform: [app.promptopinion.ai](https://app.promptopinion.ai)
 - Docs: [docs.promptopinion.ai](https://docs.promptopinion.ai)
 - Challenge: [Agents Assemble](https://www.promptopinion.ai/agents-assemble-challenge)
+- Discord: [discord.gg/cCBxKpdS7j](https://discord.gg/cCBxKpdS7j)
