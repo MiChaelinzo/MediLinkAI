@@ -11,37 +11,38 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - **Package manager**: pnpm
 - **TypeScript version**: 5.9
 - **API framework**: Express 5
-- **Database**: PostgreSQL + Drizzle ORM
-- **Validation**: Zod (`zod/v4`), `drizzle-zod`
-- **API codegen**: Orval (from OpenAPI spec)
-- **Build**: esbuild (CJS bundle)
+- **MCP SDK**: `@modelcontextprotocol/sdk` 1.29
+- **Build**: esbuild (ESM bundle)
+- **Frontend**: React 19 + Vite 7 + Tailwind CSS 4
 
 ## Key Commands
 
 - `pnpm run typecheck` — full typecheck across all packages
-- `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
 - `pnpm --filter @workspace/api-server run dev` — run API server locally
-
-See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.
+- `pnpm --filter @workspace/healthcare-demo run dev` — run demo dashboard locally
 
 ## Healthcare MCP Server
 
-A fully-functional MCP (Model Context Protocol) server for healthcare AI, integrated into the Express API server.
+A production-ready MCP (Model Context Protocol) server for healthcare AI, integrated into the Express API server.
 
 ### MCP Endpoint
 - **Base URL**: `/api/mcp`
 - **Protocol**: MCP over Streamable HTTP (JSON-RPC 2.0)
 - **Tools listing**: `GET /api/mcp/tools` (human-readable JSON)
 
-### SHARP Context Headers
-Pass these headers with any MCP request to enable real FHIR server integration:
-- `x-sharp-patient-id` — Current patient FHIR ID
-- `x-sharp-fhir-base-url` — FHIR server base URL (e.g. https://fhir.example.com/r4)
-- `x-sharp-fhir-token` — OAuth2 bearer token for FHIR access
+### Prompt Opinion FHIR Extension
+The server declares `ai.promptopinion/fhir-context` in every `initialize` response.
+Prompt Opinion sends these headers when FHIR context is authorized:
 
-Without SHARP headers, the server uses built-in mock FHIR data (3 patients, realistic clinical data).
+| Header | Description |
+|--------|-------------|
+| `X-FHIR-Server-URL` | FHIR server base URL (always sent) |
+| `X-FHIR-Access-Token` | OAuth2 bearer token (optional) |
+| `X-Patient-ID` | Active patient FHIR ID (absent = system-level) |
+| `X-FHIR-Refresh-Token` | Refresh token (if `offline_access` granted) |
+| `X-FHIR-Refresh-Url` | Token refresh endpoint (if `offline_access` granted) |
+
+Without FHIR headers the server uses built-in mock data (3 patients, realistic clinical data).
 
 ### Five MCP Tools
 
@@ -54,24 +55,31 @@ Without SHARP headers, the server uses built-in mock FHIR data (3 patients, real
 | `identify_care_gaps` | HEDIS/CMS/USPSTF-aligned care gap identification |
 
 ### Mock Patients
-- `patient-001` — Mary Johnson (68F): DM2, HTN, AFib, on Warfarin/Metformin/Lisinopril/Atorvastatin/Aspirin
-- `patient-002` — Robert Chen (52M): DM2, HTN, on Metformin/Lisinopril/Amlodipine
-- `patient-003` — Sandra Williams (40F): Depression, Chronic Back Pain, on Sertraline/Tramadol (⚠ interaction)
+- `patient-001` — Mary Johnson (68F): DM2, HTN, AFib — Warfarin + Aspirin interaction
+- `patient-002` — Robert Chen (52M): DM2, HTN — poorly controlled HbA1c
+- `patient-003` — Sandra Williams (40F): Depression, Chronic Pain — Sertraline + Tramadol serotonin risk
 
 ### Source Structure
 ```
 artifacts/api-server/src/
   mcp/
-    server.ts               # MCP server factory (createHealthcareMcpServer)
+    server.ts               # MCP server factory + Prompt Opinion extension declaration
     fhir/
-      client.ts             # FHIR client (real via HTTP or mock fallback)
+      client.ts             # FHIR client (real HTTP or mock fallback)
       mock-data.ts          # Realistic FHIR R4 mock data
     tools/
-      fhir-query.ts         # fhir_query tool
-      medication-review.ts  # medication_review tool
-      clinical-notes.ts     # summarize_clinical_notes tool
-      appointments.ts       # schedule_appointment tool
-      care-gaps.ts          # identify_care_gaps tool
+      fhir-query.ts
+      medication-review.ts
+      clinical-notes.ts
+      appointments.ts
+      care-gaps.ts
   routes/
-    mcp.ts                  # Express route handler + SHARP context extraction
+    mcp.ts                  # Express route + FHIR header extraction
+    health.ts
+
+artifacts/healthcare-demo/src/
+  pages/Dashboard.tsx       # Interactive tool runner UI
+  lib/mcp-client.ts         # MCP JSON-RPC client
+  App.tsx
+  index.css                 # Clinical teal/navy theme
 ```
